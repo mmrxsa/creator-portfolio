@@ -398,6 +398,10 @@ port_df = res_df.loc[best_combo].copy().reset_index(drop=True)
 total_port_fee = port_df["fee"].sum()
 port_df["budget_share"] = (port_df["fee"] / total_port_fee * 100) if total_port_fee > 0 else (100 / len(port_df))
 
+# แปลงค่าตัวเป็นข้อความเพื่อให้แสดงลูกน้ำและ ฿ ได้ครบทั้งในคอมและมือถือ
+port_df["fee_text"] = port_df["fee"].apply(lambda x: f"฿{int(x):,}" if pd.notna(x) else "฿0")
+res_df["fee_text"] = res_df["fee"].apply(lambda x: f"฿{int(x):,}" if pd.notna(x) else "฿0")
+
 # ---------------------------------------------------
 # 6. แสดงผลลัพธ์พอร์ตที่แนะนำ (Executive Summary)
 # ---------------------------------------------------
@@ -423,7 +427,7 @@ st.subheader("✨ พอร์ตครีเอเตอร์ที่แน�
 col_tbl, col_chart = st.columns([3, 2])
 with col_tbl:
     st.dataframe(
-        port_df[["avatar", "tiktok_url", "category", "followers", "perf_score", "cv_risk", "fee", "budget_share"]],
+        port_df[["avatar", "tiktok_url", "category", "followers", "perf_score", "cv_risk", "fee_text", "budget_share"]],
         column_config={
             "avatar": st.column_config.ImageColumn("โปรไฟล์", width="small"),
             "tiktok_url": st.column_config.LinkColumn(
@@ -435,7 +439,7 @@ with col_tbl:
             "followers": st.column_config.NumberColumn("ผู้ติดตาม", format="localized"),
             "perf_score": st.column_config.NumberColumn("Score", format="%.1f"),
             "cv_risk": st.column_config.NumberColumn("Risk (CV)", format="%.2f"),
-            "fee": st.column_config.NumberColumn("ค่าตัว (บาท)", format="฿%,d"),
+            "fee_text": "ค่าตัว (บาท)",
             "budget_share": st.column_config.NumberColumn("สัดส่วนงบ", format="%.1f%%"),
         },
         hide_index=True,
@@ -462,7 +466,7 @@ st.divider()
 # ---------------------------------------------------
 with st.expander("🔍 ดูรายละเอียดการวิเคราะห์ครีเอเตอร์ทั้งหมด (Performance Score & Risk CV)", expanded=False):
     st.dataframe(
-        res_df[["avatar", "tiktok_url", "category", "videos_count", "avg_views", "avg_er", "perf_score", "cv_risk", "fee"]],
+        res_df[["avatar", "tiktok_url", "category", "videos_count", "avg_views", "avg_er", "perf_score", "cv_risk", "fee_text"]],
         column_config={
             "avatar": st.column_config.ImageColumn("โปรไฟล์", width="small"),
             "tiktok_url": st.column_config.LinkColumn(
@@ -476,7 +480,7 @@ with st.expander("🔍 ดูรายละเอียดการวิเค
             "avg_er": st.column_config.NumberColumn("ER เฉลี่ย (%)", format="%.2f%%"),
             "perf_score": st.column_config.NumberColumn("Performance Score", format="%.1f"),
             "cv_risk": st.column_config.NumberColumn("Risk (CV)", format="%.2f"),
-            "fee": st.column_config.NumberColumn("ค่าตัว (บาท)", format="฿%,d"),
+            "fee_text": "ค่าตัว (บาท)",
         },
         hide_index=True,
         use_container_width=True,
