@@ -188,15 +188,13 @@ if search:
         | filtered_df["nickname"].astype(str).str.contains(search, case=False, na=False)
     ]
 
-filtered_df = filtered_df.reset_index(drop=True)
-
-# เพิ่มคอลัมน์ลิงก์ TikTok
 filtered_df["tiktok_url"] = "https://www.tiktok.com/@" + filtered_df["username"].astype(str)
+filtered_df["fee_text"] = filtered_df["fee"].apply(lambda x: f"฿{int(x):,}" if pd.notna(x) else "฿0")
 
 st.caption("💡 ติ๊กถูกหน้าแถวที่ต้องการ เพื่อส่งต่อรายชื่อไปหน้ากรอกบรีฟแคมเปญ (คลิกที่ Username เพื่อเปิดโปรไฟล์ TikTok)")
 
 event = st.dataframe(
-    filtered_df[["avatar", "tiktok_url", "nickname", "category", "followers", "total_likes", "fee"]],
+    filtered_df[["avatar", "tiktok_url", "nickname", "category", "followers", "total_likes", "fee_text"]],
     column_config={
         "avatar": st.column_config.ImageColumn("โปรไฟล์", width="small"),
         "tiktok_url": st.column_config.LinkColumn(
@@ -208,7 +206,7 @@ event = st.dataframe(
         "category": "หมวดหมู่",
         "followers": st.column_config.NumberColumn("ผู้ติดตาม", format="localized"),
         "total_likes": st.column_config.NumberColumn("ถูกใจรวม", format="localized"),
-        "fee": st.column_config.NumberColumn("ค่าตัว (บาท)", format="฿%,d"),
+        "fee_text": "ค่าตัว (บาท)",
     },
     hide_index=True,
     use_container_width=True,
