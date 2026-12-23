@@ -190,13 +190,20 @@ if search:
 
 filtered_df = filtered_df.reset_index(drop=True)
 
-st.caption("💡 ติ๊กถูกหน้าแถวที่ต้องการ เพื่อส่งต่อรายชื่อไปหน้ากรอกบรีฟแคมเปญ")
+# เพิ่มคอลัมน์ลิงก์ TikTok
+filtered_df["tiktok_url"] = "https://www.tiktok.com/@" + filtered_df["username"].astype(str)
+
+st.caption("💡 ติ๊กถูกหน้าแถวที่ต้องการ เพื่อส่งต่อรายชื่อไปหน้ากรอกบรีฟแคมเปญ (คลิกที่ Username เพื่อเปิดโปรไฟล์ TikTok)")
 
 event = st.dataframe(
-    filtered_df[["avatar", "username", "nickname", "category", "followers", "total_likes", "fee"]],
+    filtered_df[["avatar", "tiktok_url", "nickname", "category", "followers", "total_likes", "fee"]],
     column_config={
         "avatar": st.column_config.ImageColumn("โปรไฟล์", width="small"),
-        "username": "Username",
+        "tiktok_url": st.column_config.LinkColumn(
+            "Username",
+            display_text=r"https://www\.tiktok\.com/@(.*)",
+            help="คลิกเพื่อเปิดโปรไฟล์ TikTok",
+        ),
         "nickname": "ชื่อบัญชี",
         "category": "หมวดหมู่",
         "followers": st.column_config.NumberColumn("ผู้ติดตาม", format="localized"),
@@ -233,11 +240,7 @@ with st.container(border=True):
 
     if go_btn and selected_kols:
         st.session_state["selected_kols"] = selected_kols
-        next_page = "pages/1_campaign_brief.py"
-        if os.path.exists(next_page):
-            st.switch_page("pages/1_campaign_brief.py")
-        else:
-            st.error("ไม่พบไฟล์ pages/1_campaign_brief.py กรุณาตรวจสอบชื่อไฟล์และตำแหน่งที่ตั้ง")
+        st.switch_page("pages/1_campaign_brief.py")
 
 # ---------------------------------------------------
 # 9. ส่วนเพิ่มครีเอเตอร์ใหม่ (ดึงข้อมูลจริงทันทีตอนกดบันทึก)
