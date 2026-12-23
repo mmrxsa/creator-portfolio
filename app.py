@@ -235,7 +235,7 @@ with st.container(border=True):
         st.session_state["selected_kols"] = selected_kols
         next_page = "pages/1_campaign_brief.py"
         if os.path.exists(next_page):
-            st.switch_page(next_page)
+            st.switch_page("pages/1_campaign_brief.py")
         else:
             st.error("ไม่พบไฟล์ pages/1_campaign_brief.py กรุณาตรวจสอบชื่อไฟล์และตำแหน่งที่ตั้ง")
 
