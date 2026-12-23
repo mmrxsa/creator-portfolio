@@ -4,7 +4,9 @@ import numpy as np
 import requests
 import itertools
 import os
+import io
 from datetime import datetime
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 st.set_page_config(
     page_title="ผลลัพธ์การจัดพอร์ต - Creator Portfolio",
@@ -36,6 +38,142 @@ def load_video_cache() -> pd.DataFrame:
 
 def save_video_cache(df: pd.DataFrame):
     df.to_csv(CSV_VIDEOS, index=False)
+
+def create_excel_report(brief: dict, port_df: pd.DataFrame, res_df: pd.DataFrame, total_port_fee: float) -> bytes:
+    """สร้างไฟล์ Excel 2 Sheet (Summary + Portfolio_&_Analysis) พร้อมตกแต่งสี เส้นกรอบ ลิงก์ TikTok และลูกน้ำ"""
+    output = io.BytesIO()
+
+    # เตรียมข้อมูล Sheet 1: Summary
+    summary_rows = [
+        ("งบประมาณที่ตั้งไว้ (บาท)", brief["budget"], "฿#,##0"),
+        ("งบประมาณที่ใช้จริงรวม (บาท)", total_port_fee, "฿#,##0"),
+        ("จำนวนครีเอเตอร์ที่ต้องการ (คน)", brief["target_kol_count"], "#,##0"),
+        ("เป้าหมายผู้ติดตามรวม (คน)", brief["target_followers"], "#,##0"),
+        ("ผู้ติดตามรวมในพอร์ตจริง (คน)", int(port_df["followers"].sum()), "#,##0"),
+        ("ระดับความเสี่ยงที่ยอมรับได้", brief["risk_level"].upper(), "@"),
+        ("Performance Score เฉลี่ยของพอร์ต", float(port_df["perf_score"].mean()), "#,##0.00"),
+        ("Risk (CV) เฉลี่ยของพอร์ต", float(port_df["cv_risk"].mean()), "#,##0.00"),
+        ("วันที่ออกรายงาน", datetime.now().strftime("%Y-%m-%d %H:%M"), "@"),
+    ]
+
+    # เตรียมข้อมูล Sheet 2: รวมทั้งหมดไว้หน้าเดียว (มีคอลัมน์สถานะว่าเลือกเข้าพอร์ตไหม)
+    selected_set = set(port_df["username"].tolist())
+    budget_map = dict(zip(port_df["username"], port_df["budget_share"]))
+
+    all_export = res_df.copy()
+    all_export["status"] = all_export["username"].apply(lambda u: "✅ เลือกเข้าพอร์ต" if u in selected_set else "ไม่เลือก")
+    all_export["tiktok_url"] = all_export["username"].apply(lambda u: f"https://www.tiktok.com/@{u}")
+    all_export["budget_share"] = all_export["username"].map(budget_map).fillna(0.0)
+
+    # เรียงคนที่ถูกเลือกขึ้นก่อน แล้วเรียงตาม Performance Score จากมากไปน้อย
+    all_export["sort_key"] = all_export["username"].apply(lambda u: 0 if u in selected_set else 1)
+    all_export = all_export.sort_values(by=["sort_key", "perf_score"], ascending=[True, False]).reset_index(drop=True)
+
+    df_sheet2 = all_export[[
+        "status", "username", "tiktok_url", "category", "followers",
+        "videos_count", "avg_views", "avg_er", "perf_score", "cv_risk", "fee", "budget_share"
+    ]].copy()
+    df_sheet2.columns = [
+        "สถานะ", "Username", "ลิงก์ TikTok", "หมวดหมู่", "ผู้ติดตาม (คน)",
+        "จำนวนคลิป", "ยอดวิวเฉลี่ย", "ER เฉลี่ย (%)", "Score", "Risk (CV)", "ค่าตัว (บาท)", "สัดส่วนงบ (%)"
+    ]
+
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        # ---------- สร้าง Style ----------
+        header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
+        header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+        selected_fill = PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid")
+        zebra_fill = PatternFill(start_color="F9FAFB", end_color="F9FAFB", fill_type="solid")
+        link_font = Font(name="Calibri", size=11, color="0563C1", underline="single")
+        bold_font = Font(name="Calibri", size=11, bold=True)
+
+        thin_side = Side(border_style="thin", color="BFBFBF")
+        border_all = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+        # ---------- เขียน Sheet 1: Summary ----------
+        ws1 = writer.book.create_sheet("Summary")
+        ws1.append(["หัวข้อ", "รายละเอียด"])
+        for cell in ws1[1]:
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.border = border_all
+        ws1.row_dimensions[1].height = 24
+
+        for r_idx, (label, val, num_fmt) in enumerate(summary_rows, start=2):
+            c1 = ws1.cell(row=r_idx, column=1, value=label)
+            c2 = ws1.cell(row=r_idx, column=2, value=val)
+            c1.font = bold_font
+            c1.border = border_all
+            c2.border = border_all
+            c1.alignment = Alignment(horizontal="left", vertical="center")
+            c2.alignment = Alignment(horizontal="right", vertical="center")
+            c2.number_format = num_fmt
+            if r_idx % 2 == 1:
+                c1.fill = zebra_fill
+                c2.fill = zebra_fill
+            ws1.row_dimensions[r_idx].height = 20
+
+        ws1.column_dimensions["A"].width = 36
+        ws1.column_dimensions["B"].width = 24
+
+        # ---------- เขียน Sheet 2: Portfolio & Analysis ----------
+        df_sheet2.to_excel(writer, sheet_name="Portfolio_&_Analysis", index=False)
+        ws2 = writer.sheets["Portfolio_&_Analysis"]
+
+        # ตกแต่ง Header
+        for cell in ws2[1]:
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.border = border_all
+        ws2.row_dimensions[1].height = 24
+
+        # รูปแบบตัวเลขแต่ละคอลัมน์ (1-indexed)
+        col_formats = {
+            5: "#,##0",       # ผู้ติดตาม
+            6: "#,##0",       # จำนวนคลิป
+            7: "#,##0.00",    # ยอดวิวเฉลี่ย
+            8: "#,##0.00",    # ER เฉลี่ย (%)
+            9: "#,##0.00",    # Score
+            10: "#,##0.00",   # Risk (CV)
+            11: "฿#,##0",     # ค่าตัว
+            12: "#,##0.00",   # สัดส่วนงบ (%)
+        }
+
+        for r_idx in range(2, len(df_sheet2) + 2):
+            is_selected = ws2.cell(row=r_idx, column=1).value == "✅ เลือกเข้าพอร์ต"
+            ws2.row_dimensions[r_idx].height = 20
+
+            for c_idx in range(1, len(df_sheet2.columns) + 1):
+                cell = ws2.cell(row=r_idx, column=c_idx)
+                cell.border = border_all
+
+                if is_selected:
+                    cell.fill = selected_fill
+                elif r_idx % 2 == 1:
+                    cell.fill = zebra_fill
+
+                # ใส่ลิงก์ที่คลิกได้จริงในคอลัมน์ 3 (ลิงก์ TikTok)
+                if c_idx == 3:
+                    url = str(cell.value)
+                    cell.hyperlink = url
+                    cell.font = link_font
+                    cell.alignment = Alignment(horizontal="left", vertical="center")
+                elif c_idx in (1, 4):
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                elif c_idx == 2:
+                    cell.alignment = Alignment(horizontal="left", vertical="center")
+                elif c_idx in col_formats:
+                    cell.number_format = col_formats[c_idx]
+                    cell.alignment = Alignment(horizontal="right", vertical="center")
+
+        # ปรับความกว้างคอลัมน์อัตโนมัติ
+        widths = [18, 22, 34, 20, 16, 12, 16, 14, 12, 12, 15, 14]
+        for idx, w in enumerate(widths, start=1):
+            ws2.column_dimensions[ws2.cell(row=1, column=idx).column_letter].width = w
+
+    return output.getvalue()
 
 def fetch_tiktok_videos(username: str, api_key: str, max_videos: int = 30) -> list[dict]:
     """ดึงข้อมูลวิดีโอล่าสุดจาก ScrapeCreators API แบบวนลูป Pagination"""
@@ -117,7 +255,7 @@ def fetch_tiktok_videos(username: str, api_key: str, max_videos: int = 30) -> li
     return videos
 
 # ---------------------------------------------------
-# 2. ส่วนหัวเว็บและแถบปุ่มนำทาง (เอาปุ่มดึงข้อมูลออก)
+# 2. ส่วนหัวเว็บและแถบปุ่มนำทาง
 # ---------------------------------------------------
 st.title("🏆 ผลลัพธ์การจัดพอร์ต KOL (Portfolio Optimization)")
 
@@ -202,6 +340,7 @@ for u in selected_kols:
     rows.append({
         "avatar": c_row.get("avatar", ""),
         "username": u,
+        "tiktok_url": f"https://www.tiktok.com/@{u}",
         "nickname": c_row.get("nickname", u),
         "category": c_row.get("category", ""),
         "followers": int(c_row.get("followers", 0) or 0),
@@ -284,10 +423,14 @@ st.subheader("✨ พอร์ตครีเอเตอร์ที่แน�
 col_tbl, col_chart = st.columns([3, 2])
 with col_tbl:
     st.dataframe(
-        port_df[["avatar", "username", "category", "followers", "perf_score", "cv_risk", "fee", "budget_share"]],
+        port_df[["avatar", "tiktok_url", "category", "followers", "perf_score", "cv_risk", "fee", "budget_share"]],
         column_config={
             "avatar": st.column_config.ImageColumn("โปรไฟล์", width="small"),
-            "username": "Username",
+            "tiktok_url": st.column_config.LinkColumn(
+                "Username",
+                display_text=r"https://www\.tiktok\.com/@(.*)",
+                help="คลิกเพื่อเปิดโปรไฟล์ TikTok",
+            ),
             "category": "หมวดหมู่",
             "followers": st.column_config.NumberColumn("ผู้ติดตาม", format="localized"),
             "perf_score": st.column_config.NumberColumn("Score", format="%.1f"),
@@ -302,6 +445,16 @@ with col_chart:
     st.markdown("**สัดส่วนการใช้งบประมาณในพอร์ต (%)**")
     st.bar_chart(port_df.set_index("username")["budget_share"])
 
+    excel_bytes = create_excel_report(brief, port_df, res_df, total_port_fee)
+    st.download_button(
+        label="📥 Export Excel (.xlsx)",
+        data=excel_bytes,
+        file_name=f"kol_portfolio_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        type="primary",
+    )
+
 st.divider()
 
 # ---------------------------------------------------
@@ -309,10 +462,14 @@ st.divider()
 # ---------------------------------------------------
 with st.expander("🔍 ดูรายละเอียดการวิเคราะห์ครีเอเตอร์ทั้งหมด (Performance Score & Risk CV)", expanded=False):
     st.dataframe(
-        res_df[["avatar", "username", "category", "videos_count", "avg_views", "avg_er", "perf_score", "cv_risk", "fee"]],
+        res_df[["avatar", "tiktok_url", "category", "videos_count", "avg_views", "avg_er", "perf_score", "cv_risk", "fee"]],
         column_config={
             "avatar": st.column_config.ImageColumn("โปรไฟล์", width="small"),
-            "username": "Username",
+            "tiktok_url": st.column_config.LinkColumn(
+                "Username",
+                display_text=r"https://www\.tiktok\.com/@(.*)",
+                help="คลิกเพื่อเปิดโปรไฟล์ TikTok",
+            ),
             "category": "หมวดหมู่",
             "videos_count": st.column_config.NumberColumn("จำนวนคลิป", format="%d"),
             "avg_views": st.column_config.NumberColumn("ยอดวิวเฉลี่ย", format="localized"),
